@@ -141,11 +141,13 @@ const CONFIG = {
 
   // 助力：默认邀请位（第一个助力优先给到此处配置的目标）
   author: {
-    shareId: env("SHANGOU_AUTHOR_SHARE_ID", "hAXbaUW6K1xfFtoGdW3hDmEjyluZNV6ae9Y8DSsVqk6lrgEF63eIN9xRuqPFdsx0ye5ahc4GXi/aJ/ClNRLic+956p7Bdy9SF9o3IBDSctPSSrVontpiopEWcwrGmxSGezFxx9AkO2EJo19id6/GcZ0yIY1tVLAoO7RmKIyI0ZqyjZJKBmc5nalUYQVqGJv+0p7+u4Dmy7bMLS6ddsthVxxdP1wZIn3pthlg56LNGEFvDtSt49Euhbj3TTPgWPpHGown/fjmy3OA1rE5OM9p32qFeDQgZG2Db1+mN544vrL6rdtgP2atOQuNsB9frS/xpjrN5TsYkBsvKw0Siq8WjY7gwMhawgS+Ua8kMa4fB5hNBgajap7lBuBNnx0xdy5klsTrZZEZupTFGRNMS0FBUMgjrrxF3W0S3F+RCcixv6FZDAlzl1GCQjQ214F59zRSYl7lU3rKH0DC1+aLgJK+zpc3NINQ6Ut4ANOBZcakLBt4j1pi474XMuvIaJJEoJ0OS7I6f/E7CtaI56ACrCYlykUCghxOJ4wwxeDtObk+dTj/UBld80G+ID46JAueRGSv").trim(),
+    // 默认邀请位：第一个助力优先给到此处配置的目标
+    shareId: env("SHANGOU_AUTHOR_SHARE_ID", "hAXbaUW6K1xfFtoGdW3hDmEjyluZNV6ae9Y8DSsVqk6lrgEF63eIN9xRuqPFdsx0ye5ahc4GXi/aJ/ClNRLic+956p7Bdy9SF9o3IBDSctPSSrVontpiopEWcwrGmxSGezFxx9AkO2EJo19id6/GcZ0yIY1tVLAoO7RmKIyI0ZqyjZJKBmc5nalUYQVqGJv+0p7+u4Dmy7bMLS6ddsthVxxdP1wZIn3pthlg56LNGEFvDtSt49Euhbj3TTPgWPpHGown/fjmy3OA1rE5OM9p32qFeDQgZG2Db1+mN544vrL6rdtgP2atOQuNsB9frS/xpjrN5TsYkBsvKw0Siq8WjY7gwMhawgS+Ua8kMa4fB5hNBgajap7lBuBNnx0xdy5klsTrZZEZupTFGRNMS0FBUMgjrrxF3W0S3F+RCcixv6FZDAlzl1GCQjQ214F59zRSYl7lU3rKH0DC1+aLgJK+zpc3NINQ6Ut4ANOBZcakLBt4j1pi474XMuvIaJJEoJ0OS7I6f/E7CtaI56ACrCYlykUCghxOJ4wwxeDtObk+dTj/UBld80G+ID46JAueRGSv").trim(),   // 脱敏：作者 shareId 只放环境变量，不入库
     actId: env("SHANGOU_AUTHOR_ACT_ID", "2026042115330969901152328314").trim(),
     p2pId: env("SHANGOU_AUTHOR_P2P_ID", "2026051518344392201307589614").trim(),
     code: env("SHANGOU_AUTHOR_CODE", "nMek69DEMfx").trim(),
-    // 默认助力账号 uid（unb）：本次运行里若包含该账号，优先用它**实时**的 shareId，避免过期
+    // 默认助力账号 uid（unb）：本次运行里若包含作者账号，优先用它**实时**的 shareId，避免过期
+    // 默认留空；作者自己的号在跑时，填 SHANGOU_AUTHOR_UID=你的unb 即可
     uid: env("SHANGOU_AUTHOR_UID", "").trim(),
   },
 };
@@ -1201,10 +1203,11 @@ async function runP2P(accounts) {
     lines.push({ name: "默认助力码", text: CONFIG.author.code + "（链头，第一个被助力）", kind: "info" });
   }
 
-  // 2) 默认助力目标：若本次运行包含对应 uid 账号则优先用实时 shareId，否则用内置 shareId + 实时活动 actId/p2pId
+  // 2) 作者目标：作者账号在本次运行里用实时 shareId（不会过期），否则用内置 author.shareId
   let authorTarget = null;
   const authorAcc = infos.find((i) => i.uid && i.uid === CONFIG.author.uid);
   if (authorAcc) {
+    // 对应账号就在本次运行里 → 用实时 shareId，并带 uid 以便跳过"自己助自己"
     authorTarget = { alias: "默认助力位", uid: authorAcc.uid, shareId: authorAcc.shareId, actId: authorAcc.actId, p2pId: authorAcc.p2pId, author: true };
   } else if (CONFIG.author.shareId) {
     const liveActId = process.env.SHANGOU_AUTHOR_ACT_ID ? CONFIG.author.actId : (infos[0].actId || CONFIG.author.actId);
@@ -1214,30 +1217,27 @@ async function runP2P(accounts) {
     }
   }
 
-  // 3) 全互联互助：每个账号先助默认助力位，再助其他所有账号（除自己）
+  // 3) 全互联互助：每个账号用自己的 CK 助力「作者 + 其他所有账号（除自己）」
+  //    CK1 助 作者、CK2、CK3；CK2 助 作者、CK1、CK3；…… 每个人都能被所有其他人助力一次
   for (let i = 0; i < infos.length; i++) {
     const helper = infos[i].acc;
 
-    // 3a) 先助默认助力位（不是自己时才助）
-    const isSelfDefault = authorTarget && (
-      (authorTarget.uid && authorTarget.uid === infos[i].uid) ||
-      (authorTarget.shareId && authorTarget.shareId === infos[i].shareId)
-    );
-    if (authorTarget && authorTarget.shareId && !isSelfDefault) {
+    // 3a) 先助作者（作者不是自己时才助）
+    if (authorTarget && authorTarget.shareId && authorTarget.uid !== infos[i].uid) {
       const r = await p2pHelp(helper.client, authorTarget);
       lines.push({
         name: "助力",
-        text: helper.alias + " → " + authorTarget.alias + "：" + (r.ok ? "成功 +1" : r.ret),
+        text: helper.alias + " → 作者：" + (r.ok ? "成功 +1" : r.ret),
         kind: r.ok ? "ok" : (/SNS_RELATION_SELF|SHARE_HAVE_EXPIRED|RISK/i.test(r.ret) ? "warn" : "info"),
       });
       await sleep(1500);
     }
 
-    // 3b) 再助其他账号（除自己；若该账号已在 3a 助过则跳过）
+    // 3b) 再助其他账号（除自己；若某账号就是作者，已在上面助过则跳过）
     for (let j = 0; j < infos.length; j++) {
       if (j === i) continue;
       const other = infos[j];
-      if (authorTarget && ((authorTarget.uid && authorTarget.uid === other.uid) || authorTarget.shareId === other.shareId)) continue;
+      if (authorTarget && authorTarget.uid === other.uid) continue; // 作者账号已在 3a 助过
       const r = await p2pHelp(helper.client, other);
       lines.push({
         name: "助力",
@@ -1382,7 +1382,7 @@ async function main() {
     if (i < accounts.length - 1) await sleep(delay * 1000);
   }
 
-  // 助力模块（默认助力位优先）
+  // 助力模块（作者优先）
   if (CONFIG.p2p && !DRY) {
     try {
       const p2pLines = await runP2P(accounts);

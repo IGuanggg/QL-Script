@@ -1,0 +1,56 @@
+name: Sync upstream
+
+# 每 5 天同步一次上游 yang7758258/ohhh_QL-Script
+# cron: 每月 1/6/11/16/21/26/31 日 03:00 UTC（北京时间 11:00）
+on:
+  schedule:
+    - cron: "0 3 */5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch upstream
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/upstream.tar.gz \
+            https://codeload.github.com/yang7758258/ohhh_QL-Script/tar.gz/refs/heads/main
+          mkdir -p /tmp/upstream
+          tar xzf /tmp/upstream.tar.gz -C /tmp/upstream --strip-components=1
+          echo "上游文件数：$(find /tmp/upstream -type f | wc -l)"
+
+      - name: Sync files (keep .github and scripts)
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='scripts/' \
+            /tmp/upstream/ ./
+
+      - name: Re-apply my custom codes
+        run: node scripts/apply-custom.js
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "sync-bot"
+          git config user.email "sync-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "上游无更新"
+            exit 0
+          fi
+          git commit -m "chore: sync upstream $(date -u +%Y-%m-%d)"
+          git push
