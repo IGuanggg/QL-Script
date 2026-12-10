@@ -18,7 +18,7 @@
  *  【这条路是怎么走通的】
  * ----------------------------------------------------------------------------
  *  一、鉴权：营销接口不吃签名，只吃 TOKENSID
- *      商城 H5（hd.opposhop.cn）的 /api/cn/oapi/marketing/** 全部是明文 JSON，
+ *      商城 H5（hd.opposhop.cn）的 /api/cn/oapi/marketing/* 全部是明文 JSON，
  *      没有 constToken / timeStamp / sentry-trace 之类的前端签名校验。
  *      实测「Cookie 里只留一个 TOKENSID」就能把整套流程跑通 —— 也就是说，
  *      sa_distinct_id / app_param / biz_session_id / experiment_id 这些
@@ -183,6 +183,7 @@
  *  3. 请勿用于批量注册、代签到、售卖等商业用途；请勿高频调用。
  *  4. 脚本不收集、不上传任何账号信息，所有凭据只在你自己的青龙里。
  * ============================================================================
+ */
 'use strict';
 
 const fs = require('fs');
