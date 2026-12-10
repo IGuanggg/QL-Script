@@ -229,10 +229,12 @@ apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow
 新建任务，定时 `30 7 * * *`（每天跑签到前半小时），命令：
 
 ```bash
-python3 -c "import cv2" 2>/dev/null || apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow
+/usr/bin/python3 -c "import cv2" 2>/dev/null || apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow
 ```
 
 已装就秒过，没装才触发安装。容器重建后第二天自动补回。
+
+> 检测必须用 `/usr/bin/python3`（3.14），不能用 `python3`（3.11）——3.11 本来就没有 cv2，用它检测会每天误判为「缺失」而重复安装。
 
 **方案 B：换自带 cv2 的基础镜像**
 
