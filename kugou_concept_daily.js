@@ -32,13 +32,13 @@ const fs = require('node:fs');
 /* ---------------------------- 常量 ---------------------------- */
 
 const HOST = 'gateway.kugou.com';
-const SALT = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
-const APPID = '3114';
+const SALT = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
+const APPID = '3116';
 const SRCAPPID = '2919';
-const CLIENTVER = '12530';
-const UA = 'IPhone-12530-WebACKGetData';
+const CLIENTVER = '11040';
+const UA = 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi';
 const UNI_UA = 'iOS27.2-Phone12530-1008-0-WiFi';
-const KG_THASH = '000000010dc79eac';
+const KG_THASH = '5d816a0';
 const TO = 10000;
 
 const P = {
@@ -138,16 +138,14 @@ function signWeb(params, bodyStr) {
 
 function baseParams(acc, extra) {
   const p = {
-    srcappid: SRCAPPID,
     clientver: CLIENTVER,
     clienttime: String(now()),
     mid: acc.mid,
-    uuid: acc.mid,
+    uuid: '-',
     dfid: acc.dfid,
     appid: APPID,
     userid: acc.userid,
     token: acc.token,
-    from: 'client',
   };
   if (extra) for (const k of Object.keys(extra)) p[k] = extra[k];
   return p;
