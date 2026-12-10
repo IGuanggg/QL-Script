@@ -45,6 +45,13 @@ import time
 DEFAULT_CREDS = "/ql/data/scripts/unicom-tasks/unicom_sms_creds.json"
 DEFAULT_ACCOUNTS = "/ql/data/unicom/accounts.json"
 
+# 同一个目录在容器里叫 /ql/data、在宿主机叫 /opt/qinglong/data。
+# 8787 登录服务跑在宿主机，青龙任务跑在容器，两个场景都要能用。
+_HOST_DATA = "/opt/qinglong/data"
+if not os.path.isdir("/ql/data") and os.path.isdir(_HOST_DATA):
+    DEFAULT_CREDS = DEFAULT_CREDS.replace("/ql/data", _HOST_DATA, 1)
+    DEFAULT_ACCOUNTS = DEFAULT_ACCOUNTS.replace("/ql/data", _HOST_DATA, 1)
+
 
 def mask(phone):
     p = str(phone or "")

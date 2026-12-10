@@ -153,22 +153,98 @@ python3 sync_creds.py --dry        # 只看会写什么
 
 ---
 
-## 五、长期做法（省掉每次 cp）
+## 五、长期做法：让登录直接生效（已实施）
 
-把登录工具的输出目录直接指到容器挂载点，登录即生效。
+不必每次 cp。让登录服务把凭证直接写到容器挂载点，登录完就自动同步。
 
-在 `unicom_login_server.py` 里搜 `unicom_sms_creds`，把输出路径改成：
+### ① 代码支持 `UNICOM_CREDS_DIR`
 
+`unicom_login_server.py` 的顶部原本是：
+
+```python
+BASE = os.path.dirname(os.path.abspath(__file__))
+CREDS = os.path.join(BASE, "unicom_sms_creds.json")
+READY_FLAG = os.path.join(BASE, "unicom_sms_ready.flag")
 ```
-/opt/qinglong/data/scripts/unicom-tasks/unicom_sms_creds.json
+
+改成：
+
+```python
+BASE = os.path.dirname(os.path.abspath(__file__))
+# 凭证输出目录：默认本目录；可用 UNICOM_CREDS_DIR 指向青龙挂载点
+OUT_DIR = os.environ.get("UNICOM_CREDS_DIR") or BASE
+CREDS = os.path.join(OUT_DIR, "unicom_sms_creds.json")
+READY_FLAG = os.path.join(OUT_DIR, "unicom_sms_ready.flag")
 ```
 
-或者更省事——宿主机建个软链：
+**不设环境变量时行为完全不变**，所以是向后兼容的。
+
+### ② systemd 里指过去
+
+`/etc/systemd/system/unicom-login.service` 的 `[Service]` 段加一行：
+
+```ini
+Environment=UNICOM_CREDS_DIR=/opt/qinglong/data/scripts/unicom-tasks
+```
+
+然后：
 
 ```bash
-ln -sf /opt/qinglong/data/scripts/unicom-tasks /opt/unicom-login/out
-# 然后把工具输出指到 /opt/unicom-login/out/unicom_sms_creds.json
+systemctl daemon-reload && systemctl restart unicom-login
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/    # 应回 200
 ```
+
+### ③ 登录成功后自动同步 accounts.json
+
+在 `unicom_login_server.py` 写凭证的那段之后（`return {"status": "ok", ...}` 之前）插入：
+
+```python
+    # 顺手同步到 unicom-tasks 的 accounts.json（config = token_online#app_id）
+    try:
+        _sync = "/opt/qinglong/data/scripts/unicom-tasks-sync/sync_creds.py"
+        if os.path.exists(_sync):
+            import subprocess
+            _r = subprocess.run(["python3", _sync], capture_output=True, timeout=30)
+            print("   sync rc=" + str(_r.returncode))
+    except Exception as _e:
+        print("   sync exception: " + str(_e))
+```
+
+### 验证配置生效
+
+```bash
+cd /opt/unicom-login
+UNICOM_CREDS_DIR=/opt/qinglong/data/scripts/unicom-tasks \
+  python3 -c "import unicom_login_server as m; print(m.CREDS)"
+# 期望输出 /opt/qinglong/data/scripts/unicom-tasks/unicom_sms_creds.json
+```
+
+### 之后你的维护动作
+
+```
+2~3 周一次：浏览器打开 8787 → 短信登录 → 完事
+```
+
+凭证落地、config 写入、备份，全自动。
+
+---
+
+## 五之补充：为什么不把 ecs_token 也给 unicom_signin.js
+
+`unicom_sms_creds.json` 的 cookie 里确实有 `ecs_token`（`eyJ` 开头，464 字符），理论上能喂给 `unicom_signin.js` 的 token 模式：
+
+```bash
+unicom = 15622715036#eyJkYXRhIjoi...
+```
+
+但**不建议**，因为会丢掉自愈：
+
+| 方案 | unicom_signin.js | token 过期后 |
+| :--- | :--- | :--- |
+| 密码模式（现用） | `15622715036:密码` | **自动过滑块重新登录** |
+| token 模式 | `15622715036#eyJ...` | 需手动短信登录 |
+
+保持密码模式 = 只有 `unicom-tasks` 一套需要人工维护，周期 2~3 周。
 
 ---
 
