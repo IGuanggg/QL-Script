@@ -49,6 +49,7 @@ https://github.com/IGuanggg/QL-Script.git
 | 脚本 | 需要什么 | 一条命令 |
 | :--- | :--- | :--- |
 | `ks_duck_signin.js` | Playwright + Chromium | `npx playwright install chromium --with-deps` |
+| `longhu_signin.js` | cv2 + numpy（滑块求解） | `apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow` |
 | `chinaUnicom.py` | 联通任务 | `pip3 install requests cryptography pillow` |
 | `opple_daily.py` | `requests` | `pip3 install requests` |
 | `cap_solver.py` | 验证码识别核心 | `pip3 install onnxruntime numpy opencv-python` |
@@ -233,12 +234,16 @@ TG_CHAT_ID      = "..."
 ① 看日志尾部有没有 "Completed" / "Failed"
      ↓ 有 Failed
 ② 看最后 10 行的报错类型
+     ↓ ModuleNotFoundError
+③ 缺依赖（cv2 / numpy / playwright…）→ 补装，别当成账号问题
      ↓ ReferenceError / SyntaxError
-③ 是脚本本身坏了（比如注释吞掉定义）→ 拉最新版
+④ 是脚本本身坏了（比如注释吞掉定义）→ 拉最新版
+     ↓ 「风控」/ 滑块求解失败
+⑤ 先查依赖装没装（假风控最常见），再怀疑账号
      ↓ result=50 / 10023 / 签名失败
-④ 是接口要签名了 → 该接口纯 HTTP 做不了，别硬试
+⑥ 是接口要签名了 → 该接口纯 HTTP 做不了，别硬试
      ↓ 未登录 / 10023
-⑤ 是 Cookie 过期了 → 重抓
+⑦ 是 Cookie 过期了 → 重抓
 ```
 
 ### 几个具体的
@@ -255,6 +260,43 @@ TG_CHAT_ID      = "..."
 **识别**：`node --check` 能过（语法合法），只有运行时才炸。
 
 **修**：拉最新版，或者手工在头部注释结尾补一行 `*/`。
+
+</details>
+
+<details>
+<summary><b>龙湖报「风控」，但账号其实没事</b></summary>
+
+<br>
+
+**表现**：日志里 3 个号，1、2 号 `🛡️ 需要人机验证，本轮解滑块未成功`，3 号 `💤 今日已签到`。
+
+看到 2 个号被拦、1 个号正常，很容易以为前两个号被拉黑了。**实际上多半是依赖没装。**
+
+**判据**：同一个号**当天手动在 App 签过**就能正常显示「已签到」——服务端没封号，只是脚本解不出滑块。
+
+**真因**：求解器要 `cv2`，青龙 Alpine 镜像不自带。pypi 没有 musl wheel，pip 会退源码编译，容器没 ninja/make → 装不上 → 求解器导入即崩 → 脚本把「解不出」当成「被风控」。
+
+**修**：青龙新建一次性任务，命令填：
+
+```bash
+apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow
+```
+
+装完必读一条：`apk add py3-opencv` 装到 **python3.14** 的目录，而青龙主 `python3` 是 **3.11**，两边 site-packages 不同。锁定解释器：
+
+```bash
+longhu_python = /usr/bin/python3
+```
+
+**验证**：
+
+```bash
+/usr/bin/python3 lhbili/solve_once.py 测试
+```
+
+出现 `success=True` + `CAPTCHA_TOKEN=...` 就是通的；`NONE` 就是没通。
+
+> 详细排查表见 [README-龙湖天街签到.md](README-龙湖天街签到.md)。
 
 </details>
 
