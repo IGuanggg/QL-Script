@@ -6,19 +6,19 @@
  *    2026-11-02  Mist  oppo_ck 支持裸 NEWOPPOSID（eyJpdiI6 特征识别）
  *    2026-12-04  Mist  v1.3 移除密码登录只走 oppo_ck（密码链被 11208 风控锁死）；
  *                     签到活动 ID 改为页面自动发现 + 周期守卫；launchChrome 清僵尸 CDP 修 Page.enable 超时
+ *    2026-12-09  Mist  修上次打包丢掉注释闭合符、导致 222 行 ENV_SIGN_ACT is not defined
  * -------------------------------------------------------------------------
  *  Author : Mist
  *  声明   : 仅供个人学习与技术研究，仅用于自己有权操作的账号，风险自负
  * -------------------------------------------------------------------------
  *  cron "10 9 * * *" oppo_store_daily.js
  *  new Env('OPPO 商城（签到）');
- * -------------------------------------------------------------------------
- *
+ * 
  * ----------------------------------------------------------------------------
  *  【这条路是怎么走通的】
  * ----------------------------------------------------------------------------
  *  一、鉴权：营销接口不吃签名，只吃 TOKENSID
- *      商城 H5（hd.opposhop.cn）的 /api/cn/oapi/marketing/* 全部是明文 JSON，
+ *      商城 H5（hd.opposhop.cn）的 /api/cn/oapi/marketing/** 全部是明文 JSON，
  *      没有 constToken / timeStamp / sentry-trace 之类的前端签名校验。
  *      实测「Cookie 里只留一个 TOKENSID」就能把整套流程跑通 —— 也就是说，
  *      sa_distinct_id / app_param / biz_session_id / experiment_id 这些
@@ -111,7 +111,7 @@
  *      → 所以脚本用 TOKENSID（CK），30 天换一次，换的时候 30 秒的事。
  *      另外实测这条链会被「11208 账号登录环境存在风险」拦死，且是账号级不是 IP 级，
  *      反复重试只会延长锁定期。v1.3 起彻底移除密码登录，只认 oppo_ck。
- *      需要换 CK 就跑 OPPO商城取CK.exe（本地工具，短信登录 / 手动输码）。
+ *      需要换 CK 就跑 OPPO商城取CK.exe（本地工具，未随仓库发布；短信登录 / 手动输码）。
  *
  *  6.1 三种 CK 写法都认
  *      TOKENSID=TOKEN_eyJhbGci...   App 令牌，约 30 天，优先
@@ -1208,7 +1208,7 @@ async function main() {
         console.log('       oppo_ck = NEWOPPOSID=eyJpdiI6…       ← Web 令牌，约 1 天');
         console.log('       oppo_ck = 整条 Cookie 也行           ← 脚本自己抠');
         console.log('');
-        console.log('     多账号换行分隔。拿不到 CK 用 OPPO商城取CK.exe（本地工具）');
+        console.log('     多账号换行分隔。拿不到 CK 用 OPPO商城取CK.exe（本地工具，未随仓库发布）');
         process.exit(1);
     }
 
@@ -1285,7 +1285,7 @@ async function main() {
         console.log('   💡 有账号凭据失效');
         console.log('');
         console.log('      TOKENSID：重新抓包 hd.opposhop.cn → Cookie 里 TOKENSID= → 覆盖 oppo_ck');
-        console.log('      NEWOPPOSID：同上，或跑 OPPO商城取CK.exe（本地工具）短信登录取一个');
+        console.log('      NEWOPPOSID：同上，或跑 OPPO商城取CK.exe（本地工具，未随仓库发布）短信登录取一个');
         console.log('');
     }
 

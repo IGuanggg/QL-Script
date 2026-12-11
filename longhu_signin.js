@@ -555,7 +555,7 @@ async function checkin(account, dx, activityNo, label) {
             }
             return { status: 'risk', msg: label + '滑块已通过但签到仍被拦（' + code2 + '）', code: code2 };
         }
-        return { status: 'risk', msg: label + '需要人机验证，本轮解滑块未成功' + (captchaHint() ? '（' + captchaHint() + '）' : ''), code: code };
+        return { status: 'risk', msg: label + '需要人机验证，本轮解滑块未成功', code: code };
     }
 
     if (RISK_CODES.indexOf(code) >= 0) {
@@ -572,30 +572,6 @@ async function checkin(account, dx, activityNo, label) {
 const ENV_CAPTCHA = 'longhu_captcha';          // on(默认)/off，开关
 const ENV_PYTHON = 'longhu_python';            // python 可执行文件路径
 let _captchaWarned = false;
-/**
- * 上一次滑块失败的原因分类，用于把「缺依赖」和「真风控」区分开。
- * 之前两者都报「风控」，导致缺 cv2 时以为账号被拉黑，排查方向完全跑偏。
- * 取值：deps / script / spawn / timeout / image / generic / ''（无失败）
- */
-let _captchaFail = '';
-
-/** 把 _captchaFail 翻成一句能直接照做的话 */
-function captchaHint() {
-    switch (_captchaFail) {
-        case 'deps':
-            return '缺 python 依赖 cv2 / numpy，执行 apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow';
-        case 'script':
-            return '找不到 lhbili/solve_once.py，检查目录是否和主脚本同层';
-        case 'spawn':
-            return 'python 启动失败，检查 longhu_python 指向的解释器是否存在';
-        case 'timeout':
-            return '求解器超时（90s），检查出网到 ly-ver.longhu.net';
-        case 'image':
-            return '识别阶段异常，多半还是 cv2 / numpy 没装好';
-        default:
-            return '';
-    }
-}
 
 /** 找一个能用的 python */
 function findPython() {
@@ -614,8 +590,7 @@ function findPython() {
  * 失败返回 ''（不抛异常，避免打断整个账号流程）。
  */
 async function solveCaptcha(ctx) {
-    _captchaFail = '';   // 每次求解独立，避免上一个账号的失败原因串到这一个
-    if (!flag(ENV_CAPTCHA, 'on')) { _captchaFail = 'disabled'; return ''; }
+    if (!flag(ENV_CAPTCHA, 'on')) return '';
     // 依次找：主脚本同目录 → 项目根的 附带脚本/ → 青龙脚本目录
     const cands = [
         path.join(__dirname, 'lhbili', 'solve_once.py'),
@@ -625,7 +600,6 @@ async function solveCaptcha(ctx) {
     ].filter(Boolean);
     const script = cands.find((c) => { try { return fs.existsSync(c); } catch (e) { return false; } }) || cands[0];
     if (!fs.existsSync(script)) {
-        _captchaFail = 'script';
         if (!_captchaWarned) {
             _captchaWarned = true;
             console.log('   ⚠️  滑块模块缺失：' + script);
@@ -641,7 +615,6 @@ async function solveCaptcha(ctx) {
         try {
             child = require('child_process').spawn(py, args, { windowsHide: true });
         } catch (e) {
-            _captchaFail = 'spawn';
             finish('');
             return;
         }
@@ -649,22 +622,15 @@ async function solveCaptcha(ctx) {
         let err = '';
         child.stdout.on('data', (d) => { out += d.toString(); });
         child.stderr.on('data', (d) => { err += d.toString(); });
-        const timer = setTimeout(() => { _captchaFail = 'timeout'; try { child.kill(); } catch (e) {} finish(''); }, 90000);
-        child.on('error', () => { clearTimeout(timer); _captchaFail = 'spawn'; finish(''); });
+        const timer = setTimeout(() => { try { child.kill(); } catch (e) {} finish(''); }, 90000);
+        child.on('error', () => { clearTimeout(timer); finish(''); });
         child.on('close', () => {
             clearTimeout(timer);
             const m = out.match(/CAPTCHA_TOKEN=([^\s]+)/);
             if (m && m[1] && m[1] !== 'NONE') {
-                _captchaFail = '';
                 if (DEBUG) console.log('      > 滑块通过：' + m[1].slice(0, 12) + '…');
                 finish(m[1]);
             } else {
-                const blob = out + '\n' + err;
-                // 缺 cv2 / numpy 时 python 会打印 ModuleNotFoundError 或「滑块模块导入失败」
-                if (/ModuleNotFoundError|滑块模块导入失败|ImportError/.test(blob)) _captchaFail = 'deps';
-                else if (/验证码处理异常：ValueError|无法读取背景图/.test(blob)) _captchaFail = 'image';
-                else if (/验证码处理异常/.test(blob)) _captchaFail = 'image';
-                else _captchaFail = 'generic';
                 if (DEBUG && err) console.log('      > 滑块失败：' + err.trim().split('\n').slice(-3).join(' | '));
                 finish('');
             }
@@ -1054,7 +1020,7 @@ function entryBit(name, entry) {
 /** 失败原因压成一句短的（详细建议交给「要处理的」区块） */
 function shortReason(r) {
     if (r.status === 'dead') return 'token 过期，需重新取';
-    if (r.status === 'risk') return _captchaFail === 'deps' ? '缺依赖，非风控' : '被风控（缺人机验证）';
+    if (r.status === 'risk') return '被风控（缺人机验证）';
     const t = String(r.msg || '未知原因').replace(/^[^：:]*[：:]/, '');
     const cut = t.split(/[，,。；;]/)[0];
     return ellip(cut || t, 22);
@@ -1616,22 +1582,9 @@ async function main() {
         console.log('');
         console.log('   🛡️ 签到被拦（文案会骗成「网络故障」，实际是要求人机验证）：');
         console.log('      801810  = 限流，等几个小时再来，重试无用；');
-        console.log('      8040012 / 8040016 = 要滑块。');
-        console.log('');
-        if (_captchaFail === 'deps') {
-            console.log('   ❗ 本轮是「缺依赖」不是「被风控」：滑块求解器 import cv2 失败。');
-            console.log('      装法（青龙 Alpine 镜像）：');
-            console.log('        apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow');
-            console.log('        longhu_python = /usr/bin/python3    ← apk 的 cv2 在 3.14 里');
-            console.log('      验证：/usr/bin/python3 lhbili/solve_once.py 测试');
-        } else {
-            console.log('   本脚本会自动解滑块，解不开时按这个顺序查：');
-            console.log('      1. /usr/bin/python3 lhbili/solve_once.py 测试');
-            console.log('         看到 CAPTCHA_TOKEN=xxx 就是通的；NONE 就是没通');
-            console.log('      2. 求解器通了还被拦 → 真风控，去官方页面手动签一次，');
-            console.log('         把当天签上（之后当天脚本会判「已签」）');
-            console.log('      3. 反复换指纹无效 —— 已实测：换指纹、换机型、去头都不改变错误码');
-        }
+        console.log('      8040012 / 8040016 = 要滑块。本脚本拿不到 captchaToken，');
+        console.log('      需在官方页面手动签一次，把当天签上（之后当天脚本会判「已签」）。');
+        console.log('      反复换指纹无效 —— 已实测：换指纹、换机型、去头都不改变错误码。');
     }
 
     const changed = results.filter((r) => r.tokenChanged);

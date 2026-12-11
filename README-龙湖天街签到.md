@@ -164,17 +164,15 @@ python deploy_longhu.py --run
 
 ### 滑块模块怎么部署
 
-`lhbili/` 整个目录要和 `longhu_signin.js` 放在同一层。订阅方式部署时，青龙会自动摊平成：
+`附带脚本/lhbili/` 整个目录要和 `longhu_signin.js` 一起放到青龙的 `/ql/data/scripts/` 下：
 
 ```text
-/ql/data/scripts/IGuanggg_ohhh_QL-Script_main/
+/ql/data/scripts/
 ├─ longhu_signin.js
-├─ longhu_dxrisk.js
 └─ lhbili/
    ├─ __init__.py
    ├─ captcha.py
    ├─ solve_once.py
-   ├─ install.sh
    └─ captcha_support/
       ├─ __init__.py
       ├─ ac_encoder_full.py
@@ -184,107 +182,15 @@ python deploy_longhu.py --run
       └─ trajectory_enhanced.py
 ```
 
-### ⚠️ 依赖必须自己装（这是最常见的风控误判）
-
-求解器要 `cv2` + `numpy`。**青龙默认镜像不自带**，缺了就会解不出滑块，脚本把结果报成「风控」—— 看起来像账号被拉黑，其实只是少装两个包。
-
-**为什么不能用 pip：**
-
-青龙默认镜像是 **Alpine（musl libc）**。`opencv-python-headless` 在 PyPI 上只发 `manylinux` / `musllinux` wheel，musl 那档长期空缺，pip 会退回源码编译，而容器里没有 `ninja` / `make` → 必然失败：
-
-```
-ERROR: Could not find a version that satisfies the requirement opencv-python-headless
-ERROR: Failed building wheel for opencv-python-headless
-scikit_build_core.errors.NinjaNotFoundError: Ninja or make is required to build
-```
-
-**正确做法：走 apk 的系统包。**
-
-青龙面板里新建一个一次性任务，命令直接填：
+依赖（青龙官方镜像已自带，实测 Python 3.11 / cv2 5.0.0 / numpy 2.4.6 / Pillow 13，不用装）：
 
 ```bash
-apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow
+pip install opencv-python numpy Pillow requests
 ```
 
-定时随便填（比如 `0 0 1 1 *`），跑一次看到 `EXIT=0` 就行，之后可以删掉任务。
+本机若是 Python 3.7，要锁版本：`pip install "opencv-python==4.6.0.66"`（更高版本已放弃 3.7）。
 
-> 也可以进容器终端直接跑同样这条。仓库里另附 `lhbili/install.sh`，带缺失检测和复查，适合终端里用；**青龙任务里不要写成 `sh lhbili/install.sh`**，青龙的 task 包装会把绝对路径改写成 `./install.sh` 而找不到文件。
-
-装完复查：
-
-```bash
-/usr/bin/python3 -c "import cv2,numpy,requests,PIL;print('ALL OK')"
-```
-
-打印 `ALL OK` 就齐了。
-
-### 容器重建后会丢，怎么自愈
-
-`apk add` 装的是容器层，**青龙更新镜像 / 重建容器后会全部消失**，然后又开始「风控」。
-
-两种长期方案，二选一：
-
-**方案 A：加一条每日自检任务（推荐，最省事）**
-
-新建任务，定时 `30 7 * * *`（每天跑签到前半小时），命令：
-
-```bash
-/usr/bin/python3 -c "import cv2" 2>/dev/null || apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow
-```
-
-已装就秒过，没装才触发安装。容器重建后第二天自动补回。
-
-> 检测必须用 `/usr/bin/python3`（3.14），不能用 `python3`（3.11）——3.11 本来就没有 cv2，用它检测会每天误判为「缺失」而重复安装。
-
-**方案 B：换自带 cv2 的基础镜像**
-
-自己构建青龙镜像时加上 `RUN apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow`，一劳永逸，但升级青龙要重新构建。
-
-### ⚠️ 必须锁定 python3.14
-
-这里有个容易踩的坑：
-
-| 解释器 | 版本 | site-packages | 能看到 apk 的 cv2 吗 |
-| :--- | :--- | :--- | :---: |
-| `/usr/local/bin/python3` | 3.11 | `/usr/local/lib/python3.11/site-packages` | ❌ |
-| `/usr/bin/python3` | 3.14 | `/usr/lib/python3.14/site-packages` | ✅ |
-
-`apk add py3-opencv` 装到 **3.14** 的目录里。青龙主 `python3` 是 **3.11**，看不到。
-
-`longhu_signin.js` 的 `findPython()` 已经把 `/usr/bin/python3` 排在第一位，所以默认能跑通。但为了不受 PATH 变化影响，**建议显式锁定**：
-
-```bash
-longhu_python = /usr/bin/python3
-```
-
-### 装完怎么验证
-
-```bash
-/usr/bin/python3 lhbili/solve_once.py 测试
-```
-
-输出里出现这行就是通的：
-
-```
-    验证码验证结果：success=True code=unknown reason=other
-CAPTCHA_TOKEN=1A26065E1BED1A43734FC895C55D5E28F4D45B9BF8E28B61B386C
-```
-
-打印 `CAPTCHA_TOKEN=NONE` 说明还没通，往上翻日志找 `验证码处理异常：XXX`：
-
-| 异常 | 原因 |
-| :--- | :--- |
-| `ModuleNotFoundError` | 缺 cv2 / numpy，跑 `apk add --no-cache py3-opencv py3-numpy py3-requests py3-pillow` |
-| `ValueError: 无法读取背景图` | Windows 上 `cv2.imread` 读不了中文路径，Linux 无此问题 |
-| `验证码坐标换算` 后无 `验证结果` | 网络到 `ly-ver.longhu.net` 不通，检查出网 |
-
-### 非 Alpine 镜像
-
-Debian / Ubuntu 镜像可以直接 pip：
-
-```bash
-pip3 install opencv-python-headless numpy requests pillow
-```
+缺依赖时脚本不会崩，只会打印 `滑块模块缺失` 并退化成原来的人工处理。
 
 ---
 
