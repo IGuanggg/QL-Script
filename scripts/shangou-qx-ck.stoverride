@@ -5,15 +5,14 @@ desc: |-
   需在《设置 → MitM》信任 CA 证书并打开 MitM
 category: '签到'
 author: 'IGuanggg'
-version: '1.1.0'
+version: '1.2.0'
 
 arguments-version: 1
 arguments:
   ql_url:
     type: input
     title: 青龙地址
-    description: 青龙面板外网地址（带端口）
-    default: 'http://43.139.117.215:35700'
+    description: 青龙面板地址（带协议和端口，例 http://IP:5700）
     required: true
   ql_id:
     type: input
