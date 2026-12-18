@@ -1,0 +1,43 @@
+name: '🛒 淘宝闪购取CK'
+desc: |-
+  淘宝闪购 / 饿了么 幸运星页 CK 自动抓取，同步到青龙 SHANGOU_CK
+  首次安装后在「覆写 → 参数」里填青龙 Client ID / Secret
+  需在《设置 → MitM》信任 CA 证书并打开 MitM
+category: '签到'
+author: 'IGuanggg'
+version: '1.1.0'
+
+arguments-version: 1
+arguments:
+  ql_url:
+    type: input
+    title: 青龙地址
+    description: 青龙面板外网地址（带端口）
+    default: 'http://43.139.117.215:35700'
+    required: true
+  ql_id:
+    type: input
+    title: 青龙 Client ID
+    description: 青龙面板 → 应用设置 → 新建应用（权限勾「环境变量」）
+    required: true
+  ql_secret:
+    type: input
+    title: 青龙 Client Secret
+    description: 同上，与 Client ID 成对
+    required: true
+
+http:
+  mitm:
+    - waimai-guide.ele.me
+  script:
+    - name: shangou-qx-ck
+      match: ^https://waimai-guide\.ele\.me/h5/
+      type: response
+      require-body: false
+      timeout: 20
+      argument: 'mode=ql&qlUrl=${args.ql_url}&qlId=${args.ql_id}&qlSecret=${args.ql_secret}'
+
+script-providers:
+  shangou-qx-ck:
+    url: https://raw.githubusercontent.com/IGuanggg/QL-Script/main/sgqx_v2.js
+    interval: 86400
